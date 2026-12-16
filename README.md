@@ -1,97 +1,116 @@
-# Detecting Prompt Injection in LLM Applications
+# Detecting Prompt Injection Attacks in Large Language Model Applications
 
-> Comparative study of lightweight classifiers vs LLM-based guards for detecting prompt injection attacks.
+![Python](https://img.shields.io/badge/Python-3-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-DistilBERT-ee4c2c)
+![scikit--learn](https://img.shields.io/badge/scikit--learn-TF--IDF-f7931e)
 
-[![Status](https://img.shields.io/badge/status-in%20progress-yellow)]()
-[![License](https://img.shields.io/badge/license-MIT-blue)]()
+A comparative study of lightweight classifiers and an LLM-based guard, measuring detection performance, latency, cost and generalisation.
 
----
-
-## Overview
-
-Prompt injection is currently ranked as the **#1 risk** for LLM applications by OWASP (LLM01 in the 2025 & 2026 Top 10).  
-This project investigates whether simple, fast, and cheap classifiers can detect prompt injection attacks nearly as well as more expensive LLM-based guards — and how well they generalise to new attack formulations.
-
-**Research Question**  
-> Can a lightweight classifier detect prompt injection as effectively as an LLM-based guard, at a fraction of the cost and latency, and how well does it handle paraphrased?
+Bachelor Project, Natural Science, Roskilde University, Autumn 2026
 
 ---
 
-## Planned Approach
+## Table of Contents
 
-1. **Data**  
-   Collect and combine public prompt-injection datasets (starting with [`deepset/prompt-injections`](https://huggingface.co/datasets/deepset/prompt-injections)) with benign prompts.
+- [Research Question](#research-question)
+- [Methods](#methods)
+- [Datasets](#datasets)
+- [Results](#results)
+- [Repository Contents](#repository-contents)
+- [Getting Started](#getting-started)
+- [Limitations](#limitations)
+- [Authors](#authors)
 
-2. **Models**  
-   - Classical baseline: TF-IDF + Logistic Regression  
-   - Lightweight transformer: Fine-tuned DistilBERT  
-   - Comparison: LLM used as a guard + existing open detectors (if available)
+## Research Question
 
-3. **Evaluation**  
-   - Accuracy, Precision, Recall, F1  
-   - False Positive Rate on normal prompts  
-   - Inference speed and estimated cost  
-   - Generalisation tests on paraphrased and non-English attacks
+> Can a lightweight classifier detect prompt injection as well as an LLM-based guard, at a fraction of the cost, and how well does it handle new types of attacks?
 
----
+## Methods
 
-## Project Structure (planned)
+| Method | Configuration | Execution |
+|---|---|---|
+| TF-IDF + Logistic Regression | Character 2–5-grams, up to 100,000 features, balanced class weights | CPU |
+| DistilBERT | `distilbert-base-uncased`, 3 epochs, 256-token limit | NVIDIA Tesla T4 |
+| LLM guard | `gpt-oss-20b`, zero-shot, temperature 0, 4,000-character limit | Groq API |
 
-```text
-├── data/                  # Datasets and preprocessing scripts
-├── notebooks/             # Exploratory analysis and experiments
-├── src/
-│   ├── classifiers/       # TF-IDF + Logistic Regression, DistilBERT
-│   ├── llm_guard/         # LLM-as-a-guard implementation
-│   └── evaluation/        # Metrics and generalisation tests
-├── results/               # Experiment outputs, plots, tables
-├── report/                # LaTeX report source
-└── README.md
-```
+**Evaluation protocol:** settings and thresholds are selected on the validation split and applied unchanged to test data. All methods use seed 42. Metrics include PR-AUC, precision, recall, F1-score, false-positive rate (FPR), latency and estimated cost.
 
-## Current Status
+## Datasets
 
-- [x] Project defined and research question formulated
-- [x] Initial literature review (OWASP Top 10 for LLMs, Greshake et al. 2023)
-- [x] Report chapters 1–3 drafted
-- [x] Dataset collection and cleaning
-- [x] Baseline classifier training
-- [x] DistilBERT fine-tuning
-- [x] LLM-as-a-guard experiments
-- [ ] Generalisation evaluation
-- [ ] Final report and results
+| Dataset | Split | Prompts (after cleaning) | Injections |
+|---|---|---|---|
+| [PromptShield](https://huggingface.co/datasets/hendzh/PromptShield) | Train | 18,909 | 50.0% |
+| | Validation | 1,000 | 50.3% |
+| | Test | 23,359 | 27.8% |
+| [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections) | English (transfer) | 409 | 44.5% |
+| | German (transfer) | 253 | 32.0% |
 
----
+## Results
 
-## Key References
+### PromptShield test sample (n = 2,000)
 
-- OWASP GenAI Security Project (2026). *OWASP GenAI LLM Top 10 2026*.  
-  https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/
-- Greshake, K., et al. (2023). *Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection*.  
-  https://arxiv.org/abs/2302.12173
-- deepset (2023). *prompt-injections dataset*.  
-  https://huggingface.co/datasets/deepset/prompt-injections
+| Metric | TF-IDF + LR | DistilBERT | LLM guard |
+|---|---|---|---|
+| PR-AUC | 0.543 | **0.668** | 0.555 |
+| Precision (t = 0.5) | 0.576 | 0.542 | **0.850** |
+| Recall (t = 0.5) | 0.398 | **0.659** | 0.286 |
+| F1-score (t = 0.5) | 0.471 | **0.595** | 0.429 |
+| FPR (t = 0.5) | 11.3% | 21.4% | **1.9%** |
+| Recall at validation threshold | 0.063 | 0.813† | **0.279** |
+| FPR at validation threshold | 1.7% | 32.1% | 1.8% |
+| Median latency | **0.87 ms** | 5.6 ms | 149.8 ms |
+| Cost per 1,000 prompts | Negligible | GPU time | $0.0838 |
 
----
+Validation thresholds target a 1% FPR.  
+† Not comparable, as the FPR is 32.1%.
 
-## Getting Started (coming soon)
+### Transfer test (PR-AUC)
+
+| Method | English | German |
+|---|---|---|
+| Random baseline | 0.445 | 0.320 |
+| TF-IDF + LR | **0.854** | **0.882** |
+| DistilBERT | 0.765 | 0.710 |
+| LLM guard | 0.816 | 0.711 |
+
+### Key Findings
+
+1. **Ranking quality:** TF-IDF is close to the LLM guard, with about 172 times lower median latency.
+2. **Strict operating point:** at about 1.8% FPR, the guard detects 27.9% of injections, compared with 6.3% for TF-IDF.
+3. **Distribution shift:** all methods degrade substantially from validation to test.
+4. **Deployment:** none of the methods is sufficient as the only line of defence.
+
+## Repository Contents
+
+| Notebook | Description |
+|---|---|
+| `TF-IDF_LR_PromptShield.ipynb` | TF-IDF and logistic regression experiments |
+| `DistilBERT_PromptShield.ipynb` | DistilBERT fine-tuning and evaluation |
+| `LLM_Guard_PromptShield.ipynb` | Zero-shot LLM guard evaluation |
+
+## Getting Started
 
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/<repo-name>.git
-cd <repo-name>
-
-# (Instructions for environment setup and running experiments will be added here)
+pip install datasets pandas numpy scikit-learn torch transformers groq langdetect matplotlib jupyter
+jupyter notebook
 ```
 
----
+The DistilBERT notebook requires a GPU. The LLM guard notebook requires a [Groq API key](https://console.groq.com/), which should never be committed to version control.
 
-## License
+## Limitations
 
-This project is licensed under the MIT License — see the LICENSE file for details.
+- PromptShield attacks are largely template-generated.
+- DistilBERT was evaluated from a single training run, and results varied between sessions.
+- The LLM guard was tested with one model and one system prompt, on a sample of the test split.
+- Latency was measured in different environments and is only indicative.
 
----
+## Authors
+
+- Ana Beatriz Fernandes
+- Sabin Ghimire
+
+**Supervisor:** Radwa El Shawi
 
 ## Acknowledgements
 
-This work builds on public datasets and open research in LLM security. Special thanks to the authors of the OWASP Top 10 for LLM Applications and Greshake et al. (2023) for laying the foundation for this area of research.
+Generative AI tools (ChatGPT and Claude) assisted with concept explanations, coding, debugging, literature clarification, language and LaTeX formatting, as declared in the project report.
